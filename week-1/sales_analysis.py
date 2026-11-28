@@ -6,16 +6,11 @@ Run from the week-1 folder:
 
 import pandas as pd
 
-# ---------------------------------------------------------------------------
-# Dataset
-# ---------------------------------------------------------------------------
-sales = pd.DataFrame(
-    {
-        "Month": ["January", "February", "March", "April", "May", "June"],
-        "Revenue": [80_000, 85_000, 82_000, 95_000, 110_000, 130_000],
-        "Products_Sold": [400, 420, 410, 450, 500, 550],
-    }
-)
+SALES_DATA = {
+    "Month": ["January", "February", "March", "April", "May", "June"],
+    "Revenue": [80_000, 85_000, 82_000, 95_000, 110_000, 130_000],
+    "Products_Sold": [400, 420, 410, 450, 500, 550],
+}
 
 
 def percent_change(start, end):
@@ -23,148 +18,170 @@ def percent_change(start, end):
     return (end - start) / start * 100
 
 
-# ---------------------------------------------------------------------------
-# Part A: Data analysis
-# ---------------------------------------------------------------------------
-total_revenue = sales["Revenue"].sum()
-average_revenue = sales["Revenue"].mean()
-highest = sales.loc[sales["Revenue"].idxmax()]
-lowest = sales.loc[sales["Revenue"].idxmin()]
-total_products = sales["Products_Sold"].sum()
+def format_table(table):
+    """Return a DataFrame as text with two decimal places and no index."""
+    return table.to_string(index=False, float_format="{:,.2f}".format, na_rep="-")
 
-# Average revenue earned for each product sold, month by month.
-sales["Revenue_per_Product"] = sales["Revenue"] / sales["Products_Sold"]
 
-# Index by month so single values can be looked up by name.
-by_month = sales.set_index("Month")
-jan = by_month.loc["January"]
-jun = by_month.loc["June"]
-revenue_growth = percent_change(jan["Revenue"], jun["Revenue"])
+def describe_change(value):
+    """Return wording that says whether a change was an increase."""
+    return "increased" if value > 0 else "did not increase"
 
-print("PART A: DATA ANALYSIS")
-print(f"1. Total revenue:             NZD {total_revenue:,.2f}")
-print(f"2. Average monthly revenue:   NZD {average_revenue:,.2f}")
-print(f"3. Highest revenue month:     {highest['Month']} (NZD {highest['Revenue']:,.2f})")
-print(f"4. Lowest revenue month:      {lowest['Month']} (NZD {lowest['Revenue']:,.2f})")
-print(f"5. Total products sold:       {total_products:,}")
-print("6. Average revenue per product by month (NZD):")
-print(
-    sales[["Month", "Revenue_per_Product"]].to_string(
-        index=False, float_format="{:,.2f}".format
-    )
-)
-print(f"7. Revenue increase, Jan-Jun: {revenue_growth:.2f}%")
 
-# ---------------------------------------------------------------------------
-# Part B: Identifying trends
-# ---------------------------------------------------------------------------
-# diff() and pct_change() compare each month with the month before it.
-# January has no previous month, so its values are NaN.
-sales["Revenue_Change"] = sales["Revenue"].diff()
-sales["Revenue_Change_Pct"] = sales["Revenue"].pct_change() * 100
+class SalesAnalyzer:
+    """Analyse monthly sales data. Rows must be in date order."""
 
-# dropna() removes January so it is not counted as a failed increase.
-increased_every_month = (sales["Revenue_Change"].dropna() > 0).all()
-declines = sales[sales["Revenue_Change"] < 0]
+    def __init__(self, data):
+        self.sales = pd.DataFrame(data)
+        self._add_calculated_columns()
 
-march = sales.loc[sales["Month"] == "March"].iloc[0]
+    def _add_calculated_columns(self):
+        """Add revenue per product and month-on-month revenue changes."""
+        self.sales["Revenue_per_Product"] = (
+            self.sales["Revenue"] / self.sales["Products_Sold"]
+        )
+        # diff() and pct_change() compare each month with the month before it.
+        # The first month has no previous month, so its values are NaN.
+        self.sales["Revenue_Change"] = self.sales["Revenue"].diff()
+        self.sales["Revenue_Change_Pct"] = self.sales["Revenue"].pct_change() * 100
 
-products_growth = percent_change(jan["Products_Sold"], jun["Products_Sold"])
-price_growth = percent_change(jan["Revenue_per_Product"], jun["Revenue_per_Product"])
+    def get_month(self, month):
+        """Return the row of data for one month."""
+        return self.sales.loc[self.sales["Month"] == month].iloc[0]
 
-print("\nPART B: IDENTIFYING TRENDS")
-print("Month-on-month revenue change:")
-print(
-    sales[["Month", "Revenue", "Revenue_Change", "Revenue_Change_Pct"]].to_string(
-        index=False, float_format="{:,.2f}".format, na_rep="-"
-    )
-)
+    @property
+    def first_month(self):
+        return self.sales.iloc[0]
 
-print(
-    "\n1. Did revenue increase every month? "
-    f"{'Yes' if increased_every_month else 'No'}"
-)
-print(f"2. Month(s) with a decline: {', '.join(declines['Month'])}")
-print(
-    f"3. February to March: NZD {march['Revenue_Change']:,.2f} "
-    f"({march['Revenue_Change_Pct']:.2f}%)"
-)
-print(
-    f"4. Products sold, Jan to Jun: "
-    f"{'increased' if products_growth > 0 else 'did not increase'} from "
-    f"{jan['Products_Sold']:.0f} to {jun['Products_Sold']:.0f} "
-    f"({products_growth:+.2f}%)"
-)
-print(
-    f"5. Revenue per product, Jan to Jun: "
-    f"{'increased' if price_growth > 0 else 'did not increase'} from "
-    f"NZD {jan['Revenue_per_Product']:,.2f} to "
-    f"NZD {jun['Revenue_per_Product']:,.2f} ({price_growth:+.2f}%)"
-)
+    @property
+    def last_month(self):
+        return self.sales.iloc[-1]
 
-# ---------------------------------------------------------------------------
-# Part C: Business interpretation
-# ---------------------------------------------------------------------------
-# Split the January-to-June revenue increase into its sources:
-#   volume   = extra products sold, valued at January's revenue per product
-#   value    = higher revenue per product, applied to January's volume
-#   combined = the part that needs both changes happening together
-extra_products = jun["Products_Sold"] - jan["Products_Sold"]
-extra_value = jun["Revenue_per_Product"] - jan["Revenue_per_Product"]
+    # ----- Part A: data analysis -------------------------------------------
 
-volume_effect = extra_products * jan["Revenue_per_Product"]
-value_effect = extra_value * jan["Products_Sold"]
-combined_effect = extra_products * extra_value
-total_increase = jun["Revenue"] - jan["Revenue"]
+    def total_revenue(self):
+        return self.sales["Revenue"].sum()
 
-print("\nPART C: SOURCES OF REVENUE GROWTH (January to June)")
-for label, amount in [
-    ("Higher sales volume", volume_effect),
-    ("Higher revenue per product", value_effect),
-    ("Both combined", combined_effect),
-    ("Total increase", total_increase),
-]:
-    print(f"{label:<28} NZD {amount:>10,.2f}  ({amount / total_increase:.1%})")
+    def average_revenue(self):
+        return self.sales["Revenue"].mean()
 
-# KEY FINDINGS
-#
-# 1. Sales grew strongly over the half year. Revenue rose from NZD 80,000 in
-#    January to NZD 130,000 in June (+62.50%), for a six-month total of
-#    NZD 582,000 and a monthly average of NZD 97,000. June was the highest
-#    month and January the lowest.
-#
-# 2. Growth was not consistent. March revenue fell by NZD 3,000 (-3.53%)
-#    compared with February, and products sold fell from 420 to 410. Revenue
-#    then rose in April, May and June.
-#
-# 3. Momentum was much stronger in the second quarter. Revenue was
-#    NZD 247,000 for January-March and NZD 335,000 for April-June (+35.63%).
-#    The month-on-month increases were 15.85% in April, 15.79% in May and
-#    18.18% in June.
-#
-# WHAT IS DRIVING THE GROWTH: BOTH VOLUME AND REVENUE PER PRODUCT
-#
-# From January to June, products sold rose 37.50% (400 to 550) and average
-# revenue per product rose 18.18% (NZD 200.00 to NZD 236.36). Of the
-# NZD 50,000 increase, 60.0% comes from higher volume, 29.1% from higher
-# revenue per product and 10.9% from the two combined. Volume is therefore the
-# larger driver. Revenue per product was not a steady rise: it fell from
-# NZD 202.38 in February to NZD 200.00 in March before increasing.
-#
-# This is an association only. The data does not show why either measure rose.
-# Higher revenue per product could come from price increases, a shift towards
-# more expensive products, or fewer discounts. Six months of data with no
-# earlier year also cannot show whether the pattern is seasonal.
-#
-# RECOMMENDATIONS
-#
-# 1. Increase sales volume by repeating what worked from April to June. First
-#    check which promotions, products, channels or stores changed in that
-#    period, and what happened in March. Then test the strongest activities
-#    again, measure the results monthly, and make sure stock and staffing can
-#    meet higher demand.
-#
-# 2. Increase revenue per product through upselling, product bundles and
-#    featuring higher-value items. Before expanding this, collect product-level
-#    price, cost and discount data to find out what raised the average and to
-#    confirm that profit, not only revenue, is improving.
+    def highest_revenue_month(self):
+        return self.sales.loc[self.sales["Revenue"].idxmax()]
+
+    def lowest_revenue_month(self):
+        return self.sales.loc[self.sales["Revenue"].idxmin()]
+
+    def total_products_sold(self):
+        return self.sales["Products_Sold"].sum()
+
+    def growth(self, column):
+        """Return the percentage change from the first to the last month."""
+        return percent_change(self.first_month[column], self.last_month[column])
+
+    # ----- Part B: identifying trends --------------------------------------
+
+    def increased_every_month(self):
+        # dropna() removes the first month so it is not counted as a failure.
+        return (self.sales["Revenue_Change"].dropna() > 0).all()
+
+    def declining_months(self):
+        return self.sales.loc[self.sales["Revenue_Change"] < 0, "Month"].tolist()
+
+    # ----- Part C: sources of revenue growth -------------------------------
+
+    def growth_sources(self):
+        """Split the revenue increase from the first to the last month.
+
+        volume   = extra products sold, valued at the first revenue per product
+        value    = higher revenue per product, applied to the first volume
+        combined = the part that needs both changes happening together
+        """
+        first, last = self.first_month, self.last_month
+        extra_products = last["Products_Sold"] - first["Products_Sold"]
+        extra_value = last["Revenue_per_Product"] - first["Revenue_per_Product"]
+
+        return {
+            "Higher sales volume": extra_products * first["Revenue_per_Product"],
+            "Higher revenue per product": extra_value * first["Products_Sold"],
+            "Both combined": extra_products * extra_value,
+            "Total increase": last["Revenue"] - first["Revenue"],
+        }
+
+    # ----- Reports ---------------------------------------------------------
+
+    def print_part_a(self):
+        highest = self.highest_revenue_month()
+        lowest = self.lowest_revenue_month()
+
+        print("PART A: DATA ANALYSIS")
+        print(f"1. Total revenue:             NZD {self.total_revenue():,.2f}")
+        print(f"2. Average monthly revenue:   NZD {self.average_revenue():,.2f}")
+        print(
+            f"3. Highest revenue month:     {highest['Month']} "
+            f"(NZD {highest['Revenue']:,.2f})"
+        )
+        print(
+            f"4. Lowest revenue month:      {lowest['Month']} "
+            f"(NZD {lowest['Revenue']:,.2f})"
+        )
+        print(f"5. Total products sold:       {self.total_products_sold():,}")
+        print("6. Average revenue per product by month (NZD):")
+        print(format_table(self.sales[["Month", "Revenue_per_Product"]]))
+        print(f"7. Revenue increase, Jan-Jun: {self.growth('Revenue'):.2f}%")
+
+    def print_part_b(self):
+        first, last = self.first_month, self.last_month
+        march = self.get_month("March")
+        products_growth = self.growth("Products_Sold")
+        value_growth = self.growth("Revenue_per_Product")
+
+        print("\nPART B: IDENTIFYING TRENDS")
+        print("Month-on-month revenue change:")
+        print(
+            format_table(
+                self.sales[
+                    ["Month", "Revenue", "Revenue_Change", "Revenue_Change_Pct"]
+                ]
+            )
+        )
+        print(
+            "\n1. Did revenue increase every month? "
+            f"{'Yes' if self.increased_every_month() else 'No'}"
+        )
+        print(f"2. Month(s) with a decline: {', '.join(self.declining_months())}")
+        print(
+            f"3. February to March: NZD {march['Revenue_Change']:,.2f} "
+            f"({march['Revenue_Change_Pct']:.2f}%)"
+        )
+        print(
+            f"4. Products sold, Jan to Jun: {describe_change(products_growth)} from "
+            f"{first['Products_Sold']} to {last['Products_Sold']} "
+            f"({products_growth:+.2f}%)"
+        )
+        print(
+            f"5. Revenue per product, Jan to Jun: {describe_change(value_growth)} "
+            f"from NZD {first['Revenue_per_Product']:,.2f} to "
+            f"NZD {last['Revenue_per_Product']:,.2f} ({value_growth:+.2f}%)"
+        )
+
+    def print_part_c(self):
+        sources = self.growth_sources()
+        total_increase = sources["Total increase"]
+
+        print("\nPART C: SOURCES OF REVENUE GROWTH (January to June)")
+        for label, amount in sources.items():
+            print(
+                f"{label:<28} NZD {amount:>10,.2f}  ({amount / total_increase:.1%})"
+            )
+
+
+def main():
+    """Run the analysis and print the results."""
+    analyzer = SalesAnalyzer(SALES_DATA)
+    analyzer.print_part_a()
+    analyzer.print_part_b()
+    analyzer.print_part_c()
+
+
+if __name__ == "__main__":
+    main()
